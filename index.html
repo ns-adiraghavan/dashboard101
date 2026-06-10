@@ -304,6 +304,14 @@ footer b{color:var(--ink-soft)}
     <a href="#quality"><span class="num">·</span>Quality checklist</a>
     <a href="#scale"><span class="num">·</span>Stage 2: scaling up</a>
     <a href="#trouble"><span class="num">·</span>Troubleshooting</a>
+
+    <div class="side-tag">Going deeper</div>
+    <a href="#clean"><span class="num">·</span>Data-cleaning playbook</a>
+    <a href="#toolbox"><span class="num">·</span>The toolbox beyond Artifacts</a>
+    <a href="#lovable"><span class="num">·</span>A Lovable mini-guide</a>
+    <a href="#gotchas"><span class="num">·</span>Gotchas we've hit</a>
+    <a href="#knowledge"><span class="num">·</span>Keep a project knowledge file</a>
+
     <a href="#resources"><span class="num">·</span>Resources</a>
   </nav>
 
@@ -901,6 +909,198 @@ Generate the data first and show me the structure, then build version 1.</pre></
       <details class="faq"><summary>It's slow or freezes with my data <span class="pm">+</span></summary><div class="body"><p>Too many rows embedded. First ask Claude to pre-aggregate (<em>"summarise to weekly totals per platform instead of every row"</em>). If the detail genuinely matters at that scale, you've reached <a class="link" href="#scale">Stage 2</a>.</p></div></details>
       <details class="faq"><summary>I want to change it later but lost the original chat <span class="pm">+</span></summary><div class="body"><p>Start a fresh chat, upload your current <code class="inline">index.html</code> and your Excel, and say: <em>"Here's an existing dashboard and its data. Recreate it as an editable Artifact so I can keep building on it."</em></p></div></details>
     </section>
+
+    <!-- DATA CLEANING PLAYBOOK -->
+    <section id="clean">
+      <div class="part-label"><span class="kicker">Going deeper</span></div>
+      <h2>The data-cleaning playbook</h2>
+      <p>The <a class="link" href="#prep">Prep</a> step gets you a tidy sheet. This is what to do when the sheet <em>fights back</em> — the specific gremlins our real exports throw, and the exact words to say so Claude fixes them. You don't need to know any code here. But knowing the <em>name</em> of each problem is what lets you point at it precisely, the same way you point at a column by its exact name.</p>
+
+      <div class="steps">
+        <div class="step"><h4>The banner row above your headers</h4><p>Some exports put a title, a logo, or a date stamp in row 1, so the real column names sit in row 2. Claude (or any tool reading the file) then treats that banner as your headers and everything breaks. The UGC moderation sheets do exactly this — the fix is to <strong>read from the second row</strong>. Either delete the banner row in your Excel copy, or tell Claude: <em>"Row 1 is a title banner — the real column headers are in row 2. Read the sheet using row 2 as the header."</em></p></div>
+        <div class="step"><h4><code class="inline">Unnamed: 3</code>, <code class="inline">Unnamed: 7</code> columns</h4><p>These appear when a column has a blank header, or when merged cells leak. They're invisible in Excel but very visible to Claude — and worse, <strong>they shift</strong> the moment someone inserts a column upstream, so a chart silently starts reading the wrong field. Name every column you intend to use, delete the ones you don't, and say: <em>"Ignore any column whose name starts with 'Unnamed'. Only use the columns I list below."</em></p></div>
+        <div class="step"><h4>One column, mixed types</h4><p>A "Volume" column that's mostly numbers but has a stray <code class="inline">"N/A"</code>, a <code class="inline">"-"</code>, or a note someone typed in. Tools read the whole column as text and your sums quietly return zero. Clean the strays in Excel, or instruct: <em>"The [Volume] column should be numeric. Coerce values to numbers; treat anything non-numeric as missing rather than erroring or counting it as zero."</em></p></div>
+        <div class="step"><h4>Time stored in a way you didn't expect</h4><p>Durations are the classic trap. The UGC TAT field comes through not as a tidy number of days but as a <code class="inline">timedelta</code> or a <code class="inline">time</code> value — so "4.5 days" can render as <code class="inline">4 days 12:00:00</code> or even get truncated to a clock time. Tell Claude the unit you want: <em>"[TAT] is a duration. Convert every value to a number of days as a decimal (e.g. 4.5), then use that everywhere."</em> Then hand-check one row against the source.</p></div>
+        <div class="step"><h4>Duplicate column names → <code class="inline">date.1</code></h4><p>Two columns both called <code class="inline">date</code>? The second gets silently renamed <code class="inline">date.1</code>, and you can spend an hour wondering why a filter points at empty data. Rename them to mean different things in your Excel — <code class="inline">created_date</code>, <code class="inline">closed_date</code> — before you ever upload.</p></div>
+        <div class="step"><h4>Weird characters / encoding</h4><p>Names with accents, currency symbols, or smart quotes arrive as <code class="inline">â€™</code> or <code class="inline">Ã©</code> when a CSV was saved in the wrong encoding. If you see mojibake, re-save the file from Excel as <em>CSV UTF-8</em>, or tell Claude: <em>"Some text looks mis-encoded (e.g. 'â€™'). Read the file as UTF-8 and display the original characters."</em></p></div>
+      </div>
+
+      <div class="callout warn">
+        <div class="ct">⚠ The NaN → null trap</div>
+        <p>A blank cell becomes <code class="inline">NaN</code> in the data layer and then <code class="inline">null</code> in the dashboard — and a single stray <code class="inline">NaN</code> will break a chart, freeze a sort, or print "NaN" inside a KPI card. This is the most common reason a build "works in the chat but looks broken." Always close a cleaning prompt with: <em>"Treat blanks as missing, not as zero or NaN; skip missing rows in any calculation and never render the text 'NaN' or 'null' on screen."</em></p>
+      </div>
+
+      <div class="prompt"><div class="prompt-head"><div class="pl"><span class="pn">C1</span><b>Diagnose my sheet before building</b></div><button class="copy">Copy</button></div>
+<pre>I've attached an Excel file. Before building anything, inspect it and report back.
+
+<span class="hd">TELL ME</span>
+- Every sheet name, and for each: the columns you see and which row the real
+  headers are on (watch for a title/banner row above them).
+- Any columns named like "Unnamed: N" or duplicates renamed "x.1".
+- For each column: the data type, and flag any column that mixes numbers with
+  text, or stores a duration/time in an odd format.
+- Any cells that look mis-encoded (e.g. "&#226;&#8364;&#8482;").
+
+Do NOT build the dashboard yet. Just give me this inventory so we can clean first.</pre></div>
+
+      <div class="prompt"><div class="prompt-head"><div class="pl"><span class="pn">C2</span><b>Clean this for me</b></div><button class="copy">Copy</button></div>
+<pre>Clean the attached data with these rules, then show me a 5-row preview per sheet.
+
+<span class="hd">HEADERS</span>
+- On <span class="fill">[SHEET]</span>, the real headers are in row <span class="fill">[2]</span> — use that row.
+- Ignore any column whose name starts with "Unnamed".
+
+<span class="hd">TYPES</span>
+- <span class="fill">[Volume, Count]</span> are numeric — coerce to numbers, non-numeric becomes missing.
+- <span class="fill">[TAT]</span> is a duration — convert to days as a decimal (4.5), not a clock time.
+- Rename duplicate columns to be distinct: <span class="fill">[created_date / closed_date]</span>.
+
+<span class="hd">BLANKS</span>
+- Treat blanks as missing. Skip missing rows in calculations.
+- Never render "NaN", "null", "undefined", or "Invalid Date" anywhere on screen.
+
+Confirm what you changed in one short list, then we'll build.</pre></div>
+
+      <div class="callout tip">
+        <div class="ct">Clean once, at the source</div>
+        <p>If a sheet refreshes every month, fix the mess in the <em>export</em> or in your Excel copy — not only in the prompt. Otherwise you re-explain the same six gremlins every refresh. This is exactly the kind of repeated rule that belongs in your <a class="link" href="#knowledge">project knowledge file</a>.</p>
+      </div>
+    </section>
+
+    <!-- TOOLBOX BEYOND ARTIFACTS -->
+    <section id="toolbox">
+      <div class="part-label"><span class="kicker">Going deeper</span></div>
+      <h2>The toolbox beyond Artifacts</h2>
+      <p>Claude Artifacts will carry you a long way — most dashboards never need to leave it. But the team builds across a wider stack, and it helps to know what the next rung up is <em>for</em>, so you can recognise when you've outgrown the beginner path. You graduate one step at a time, and only when the current tool genuinely stops fitting — not because a fancier one exists.</p>
+
+      <div class="grid">
+        <div class="card"><span class="fam" style="color:var(--teal)">Step 0 · Start here</span><b>Claude Artifacts</b><p>A single interactive dashboard from one Excel file, live in the chat and shippable as one <code class="inline">index.html</code>. The right tool for nearly everything in this handbook. Reach for it first, every time.</p></div>
+        <div class="card"><span class="fam" style="color:var(--cyan)">Step 1 · More pages</span><b>Lovable</b><p>When you need a multi-page React shell — a landing page, several routed views, a login screen — Lovable scaffolds the structure fast. The team uses it for showcase microsites and dashboard shells. Graduate here when "one screen" becomes "a small site." See the <a class="link" href="#lovable">Lovable mini-guide</a>.</p></div>
+        <div class="card"><span class="fam" style="color:var(--cyan)">Step 2 · Deep iteration</span><b>Claude + VS Code</b><p>When a project has many files and you want tight, repeated edits across them — the kind of work behind the TataEngage build — you move the code into VS Code and drive Claude there. Reach for it when copy-pasting whole files into a chat becomes the bottleneck.</p></div>
+        <div class="card"><span class="fam" style="color:var(--amber)">Step 3 · A real backend</span><b>Neon + Vercel, or FastAPI on EC2</b><p>When the dashboard needs to <em>store</em> or <em>serve</em> live data, not just display a snapshot. A managed Postgres (Neon) behind Vercel serverless functions handles most cases; a Python service (FastAPI on EC2) suits heavier processing. This is engineering's territory — you brief it, they wire it.</p></div>
+        <div class="card"><span class="fam" style="color:var(--amber)">Step 4 · Where it lives</span><b>Vercel / Cloudflare Workers</b><p>Vercel serves a static <code class="inline">index.html</code> or a Vite build with zero config and is the default for everything here. Cloudflare Workers comes in for edge logic, proxies, or a different framework's deploy target. Pick the one your project type already points at — don't mix paths mid-build (see the <a class="link" href="#gotchas">gotchas</a>).</p></div>
+      </div>
+
+      <div class="callout lesson">
+        <div class="ct">The one rule for the whole ladder</div>
+        <p>Each rung adds power <em>and</em> overhead. The JAGGAER tracker, the UGC moderation app, and the TataEngage platform all sit higher up because their data or their page count demanded it — not because someone wanted to use a bigger tool. Stay on the lowest rung that does the job. When you're genuinely stuck on it, that's your signal to climb, and to loop in whoever owns that rung.</p>
+      </div>
+    </section>
+
+    <!-- LOVABLE MINI-GUIDE -->
+    <section id="lovable">
+      <div class="part-label"><span class="kicker">Going deeper</span></div>
+      <h2>A Lovable mini-guide</h2>
+      <p>When a job calls for a multi-page shell, the team builds it in Lovable. It's the same director-not-coder mindset as building with Claude — but Lovable charges credits per generation and happily rewrites files you didn't mention, so the discipline matters more. These are the house rules that keep a Lovable build cheap and intact.</p>
+
+      <div class="steps">
+        <div class="step"><h4>One surface per prompt</h4><p>A page, a section, or a component — never "build the whole app." The team's build plans are written as a numbered sequence precisely for this: scaffold first, then one screen at a time. It keeps each generation small, reviewable, and cheap to redo if it's wrong.</p></div>
+        <div class="step"><h4>Name the exact files</h4><p>Don't say "update the dashboard" — say "edit <code class="inline">src/pages/Overview.tsx</code>." Lovable, like Claude, builds what you point at. Vague scope is how a prompt wanders into files it had no business touching.</p></div>
+        <div class="step"><h4>End every prompt with a protection line</h4><p>The single highest-value habit: <em>"Do not modify any other page, component, or file. Do not add libraries. If something needs a change elsewhere, tell me instead of doing it."</em> This is the Lovable twin of the handbook's "don't touch the rest" guard.</p></div>
+        <div class="step"><h4>Confirm the build, then look</h4><p>After each generation, check that it compiled and click the actual screen before moving on — exactly as you verify a number against Excel. Stacking a second prompt on top of a broken build just buries the problem under another paid generation.</p></div>
+        <div class="step"><h4>Scaffold before you decorate</h4><p>Get structure and routing right with styling kept deliberately plain, then do a polish pass. "Do not add chart libraries yet. Focus on structure." Data and layout first, design second — the same order as a Claude build.</p></div>
+        <div class="step"><h4>Budget your credits</h4><p>Every generation costs. A clean 8–10 prompt plan written in advance (one surface each) is far cheaper than improvising and re-fixing. Before you start, sketch the prompt sequence end to end — the way the team's build plans estimate "~10 generations" up front.</p></div>
+      </div>
+
+      <div class="callout tip">
+        <div class="ct">A new chat per prompt</div>
+        <p>Long Lovable threads drift — earlier context bleeds in and the model starts "helpfully" changing things you'd settled. For a clean edit, start a fresh prompt with just the file you're touching and its rules. Your <a class="link" href="#knowledge">project knowledge file</a> is what makes this painless: paste the relevant slice in and the new chat is instantly up to speed.</p>
+      </div>
+
+      <div class="prompt"><div class="prompt-head"><div class="pl"><span class="pn">L1</span><b>A safe Lovable edit prompt</b></div><button class="copy">Copy</button></div>
+<pre>Edit only <span class="fill">[src/pages/Overview.tsx]</span>. Change nothing else.
+
+<span class="hd">GOAL</span>
+<span class="fill">[Describe the one surface and what it should contain.]</span>
+
+<span class="hd">USE OUR CONVENTIONS</span>
+<span class="fill">[Paste the relevant slice of the project knowledge file — tokens, fonts, rules.]</span>
+
+<span class="hd">DO NOT</span>
+- Do not modify any other page, component, route, or shared file.
+- Do not add new libraries or dependencies.
+- If a change is needed elsewhere, tell me what and why — don't make it.
+
+Build this one surface, then confirm it compiled and show me the result.</pre></div>
+    </section>
+
+    <!-- GOTCHAS -->
+    <section id="gotchas">
+      <div class="part-label"><span class="kicker">Going deeper</span></div>
+      <h2>Gotchas the team has already hit</h2>
+      <p>Every one of these cost someone an afternoon. Read them once now; recognise them instantly later. None require you to be an engineer — they're pattern-matching, so the next person doesn't rediscover the same wall.</p>
+
+      <details class="faq"><summary>An inline style is overriding my responsive layout <span class="pm">+</span></summary><div class="body"><p>A hard-coded <code class="inline">style="..."</code> on an element beats your media queries and breakpoints every time, because inline styles win the specificity fight. So the page looks fine on a laptop and falls apart on a phone. Tell Claude: <em>"Move layout out of inline styles into CSS classes so the media queries actually apply,"</em> and test at phone width before shipping.</p></div></details>
+
+      <details class="faq"><summary>I'm embedding a Google Drive file and it won't display right <span class="pm">+</span></summary><div class="body"><p>A raw Drive embed link often renders cramped or with its own chrome. The trick the team uses is to <strong>wrap the iframe in your own sized container</strong> and let the wrapper control width and aspect ratio, rather than styling the iframe directly. Ask: <em>"Wrap this Drive embed in a responsive container that controls its size, instead of setting dimensions on the iframe itself."</em></p></div></details>
+
+      <details class="faq"><summary>I copied a setup from another repo and the deploy behaves oddly <span class="pm">+</span></summary><div class="body"><p>Different projects sit on different stacks, and their deploy config doesn't transfer. A TanStack app targeting Cloudflare and a Vite app targeting Vercel have <em>different</em> build commands, output folders, and config files — copy one's settings into the other and you get silent failures. Confirm which stack a project is on before reusing any deploy config, and don't mix the two paths in one repo.</p></div></details>
+
+      <details class="faq"><summary>My Vercel config seems to be ignored <span class="pm">+</span></summary><div class="body"><p>If the project's Root Directory in Vercel is set to a subfolder, your <code class="inline">vercel.json</code> must live <em>in that subfolder</em> — a copy at the repo root is ignored. The JAGGAER tracker hit exactly this: its config has to sit in the build folder Vercel actually deploys from. Check the Root Directory setting and put the config there.</p></div></details>
+
+      <details class="faq"><summary>It works locally but the hosted database connection fails <span class="pm">+</span></summary><div class="body"><p><strong>Neon is not your local Postgres.</strong> A managed cloud database needs its own connection string, often requires SSL, and isn't reachable at <code class="inline">localhost</code>. Code that talked to a database on your machine won't "just work" once deployed. This is a clear Step-3 / engineering handoff — don't try to bridge it from the dashboard side.</p></div></details>
+
+      <details class="faq"><summary><code class="inline">fetch('/data.json')</code> works in the build but not the preview <span class="pm">+</span></summary><div class="body"><p>Fetching a file from the <code class="inline">/public</code> folder by path is fragile — it breaks in previews and on some hosts because the path resolves differently than you expect. The robust fix is to <strong>import the data directly</strong> into the code instead of fetching it at runtime. Say: <em>"Import this JSON as a module instead of fetching it from /public, so it works in preview and production."</em></p></div></details>
+
+      <details class="faq"><summary>The page runs out of memory / crashes with a big dataset <span class="pm">+</span></summary><div class="body"><p>Two moves, in order. First, <strong>strip rows you don't display</strong> — pre-aggregate to the summary the dashboard actually shows (the UGC build does this; it never ships raw records to the browser). If it's still too heavy, <strong>compress and load in chunks</strong> — gzip the data and stream it in pieces rather than one giant payload. If you're reaching for either of these, you've crossed into <a class="link" href="#scale">Stage 2</a> — bring in engineering.</p></div></details>
+    </section>
+
+    <!-- PROJECT KNOWLEDGE FILE -->
+    <section id="knowledge">
+      <div class="part-label"><span class="kicker">Going deeper</span></div>
+      <h2>Keep a project knowledge file</h2>
+      <p>This is the highest-leverage habit in the whole handbook, and the team already lives by it — the reference docs behind these builds <em>are</em> these files. For every dashboard, keep one living document: its data schema, its design tokens, its house rules, and a short "never do" list. Then paste the relevant slice into each prompt. It's what keeps build number five looking like build number one, across weeks and across different people.</p>
+
+      <p>Why it works: Claude and Lovable have no memory between chats. The knowledge file <em>is</em> the memory. Instead of re-deriving your colours and rules every session — and getting them subtly wrong each time — you hand them over verbatim. The TataEngage reference is the model: it pins exact colour tokens, says which font is allowed where, and keeps an explicit "Never rules" table (no arbitrary hex values, no <code class="inline">&lt;form&gt;</code> tags in React, no decorative use of the accent colour). That table is why ten prompts across a month still produce one coherent product.</p>
+
+      <h3>What goes in it</h3>
+      <div class="ladder">
+        <div class="rung"><div class="q">Schema</div><div class="d"><b>Your sheets and columns, named exactly</b><p>Every sheet, its real columns, their types and units (e.g. <code class="inline">TAT</code> = days, decimal). The thing you point Claude at.</p></div></div>
+        <div class="rung"><div class="q">Tokens</div><div class="d"><b>Colours, fonts, spacing</b><p>Exact hex values and font names — and where each is allowed. Vague "make it navy" is how drift starts.</p></div></div>
+        <div class="rung"><div class="q">Rules</div><div class="d"><b>How this project does things</b><p>Volume-weighted averages, the TAT thresholds, inverted colour logic for "lower is better", compute-once.</p></div></div>
+        <div class="rung"><div class="q">Never do</div><div class="d"><b>The hard "no" list</b><p>The mistakes you've already corrected, written as rules so they don't return — no raw client data hosted publicly, no simple averages, no NaN on screen.</p></div></div>
+      </div>
+
+      <div class="prompt"><div class="prompt-head"><div class="pl"><span class="pn">K1</span><b>Project knowledge file — fill-in template</b></div><button class="copy">Copy</button></div>
+<pre># PROJECT KNOWLEDGE — <span class="fill">[DASHBOARD NAME]</span>
+Last updated: <span class="fill">[DATE]</span> · Owner: <span class="fill">[NAME]</span>
+
+## What this is
+One line: who uses it and the one decision it supports.
+<span class="fill">[e.g. Ops leads, to decide where moderation TAT is slipping.]</span>
+
+## Data schema
+Sheet: <span class="fill">[SHEET NAME]</span>
+- <span class="fill">[column]</span> — <span class="fill">[type / unit / notes, e.g. TAT = days as decimal]</span>
+- <span class="fill">[column]</span> — <span class="fill">[...]</span>
+Quirks to remember: <span class="fill">[banner row in row 1; rename date/date.1; etc.]</span>
+
+## Design tokens
+- Base: <span class="fill">[#hex]</span>   Accent: <span class="fill">[#hex]</span>   Alert: <span class="fill">[#hex]</span>
+- Font: <span class="fill">[DM Sans throughout]</span>
+- Allowed where: <span class="fill">[accent = badges &amp; active state only, never decorative]</span>
+
+## House rules
+- Averages are VOLUME-WEIGHTED by <span class="fill">[column]</span>. Never simple.
+- Thresholds: <span class="fill">[0–5 green / 5–15 amber / 15+ red]</span>. Lower is better — invert colours.
+- Compute each number once; reuse it. Tabs must agree.
+
+## Never do
+- Never host raw client-confidential data on a public link.
+- Never render "NaN" / "null" on screen.
+- Never <span class="fill">[project-specific no, e.g. add a chart library without asking]</span>.</pre></div>
+
+      <div class="callout tip">
+        <div class="ct">How to use it in a prompt</div>
+        <p>You don't paste the whole file every time — paste the <em>slice</em> that matters. Editing a chart? Include the schema for that sheet plus the house rules. Doing a polish pass? Include the tokens and the "never do" list. The <a class="link" href="#lovable">Lovable edit prompt</a> above has a "use our conventions" block built for exactly this.</p>
+      </div>
+
+      <div class="callout lesson">
+        <div class="ct">Where this file lives</div>
+        <p>Keep it next to the dashboard — in the repo, a shared doc, or the project workspace — and update it the moment a rule changes or you correct a mistake. A knowledge file that's three weeks stale is worse than none, because it'll confidently feed Claude the wrong colour. Treat it as part of the deliverable, not a side note.</p>
+      </div>
+    </section>
+
 
     <!-- RESOURCES -->
     <section id="resources">
